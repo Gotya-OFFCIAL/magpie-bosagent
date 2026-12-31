@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.0.2 — 2027-01-01
+
+- Chat fetch now signs and sends the body after stripping `reasoning_effort` / `reasoningEffort` for models the vendor lists without reasoning (`gpt-6.2-sol`): Magpie fits models.dev reasoning levels onto that model id, and the vendor answers `400 INVALID_MODEL_PARAMETER` to any `reasoning_effort`. Levels learned live from `/official/v1/models` are cached so the check follows the vendor list. Tests: 14.
+
 ## 1.0.1 — 2027-01-01
 
 Model options re-checked against the vendor's `/official/v1/models` and the real chat endpoint; check-in hardened.

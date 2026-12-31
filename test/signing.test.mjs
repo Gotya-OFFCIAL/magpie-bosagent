@@ -4,7 +4,7 @@ import { generateKeyPairSync, createHash, verify as cryptoVerify } from "node:cr
 import { BosAgentAuthPlugin, BosAgentGlobalAuthPlugin, _internal } from "../index.mjs"
 import * as opencode from "../opencode.mjs"
 
-const { normTarget, canonicalString, signHeaders, normalizePasted, credsOf, nextUtcMidnight, SITES, configModelRow, runtimeModelRow, liveModelRows, doneCredit, checkinOf } = _internal
+const { normTarget, canonicalString, signHeaders, normalizePasted, credsOf, nextUtcMidnight, SITES, configModelRow, runtimeModelRow, liveModelRows, doneCredit, checkinOf, stripUnsupportedReasoning } = _internal
 
 test("opencode.mjs exports only the two plugin functions", () => {
   const fns = Object.values(opencode)
@@ -182,6 +182,18 @@ test("liveModelRows follows the vendor list strictly: gpt-6.2-sol has no reasoni
   assert.equal(ds.capabilities.reasoning, true)
   assert.deepEqual(Object.keys(ds.variants), ["low", "high", "xhigh", "max"])
   assert.equal(ds.rate, 1)
+})
+
+test("stripUnsupportedReasoning drops reasoning_effort only for non-reasoning models", () => {
+  const site = SITES["bosagent-cn"]
+  const sol = JSON.stringify({ model: "gpt-6.2-sol", messages: [], reasoning_effort: "high" })
+  assert.equal(stripUnsupportedReasoning(site, sol), JSON.stringify({ model: "gpt-6.2-sol", messages: [] }))
+  const ds = JSON.stringify({ model: "DeepSeek-V4.1-Flash", messages: [], reasoning_effort: "high" })
+  assert.equal(stripUnsupportedReasoning(site, ds), ds)
+  const unknown = JSON.stringify({ model: "whatever", reasoning_effort: "high" })
+  assert.equal(stripUnsupportedReasoning(site, unknown), unknown)
+  assert.equal(stripUnsupportedReasoning(site, ""), "")
+  assert.equal(stripUnsupportedReasoning(site, "not json"), "not json")
 })
 
 test("doneCredit reads today's reward from checkin_progress", () => {

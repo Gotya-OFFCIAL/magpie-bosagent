@@ -43,7 +43,7 @@ cd G:/AI/Magpie
 装好后 `magpie plugin list` 里应出现：
 
 ```
-github:Gotya-OFFCIAL/magpie-bosagent (magpie-bosagent 1.0.1)  on
+github:Gotya-OFFCIAL/magpie-bosagent (magpie-bosagent 1.0.2)  on
   bosagent-cn (BosAgent 国内版, 6 models)  signed in as ...
   bosagent-global (BosAgent 海外版, 2 models)  signed in as ...
 ```
@@ -147,6 +147,8 @@ cd G:\AI\Magpie\bun
 - 不传 `reasoning_effort` 时服务端按 `default_reasoning_effort` 处理（如 DeepSeek 仍会思考）。
 - `/official/v1/models` 没有模态字段，图片输入是逐个用真实 `image_url` 请求验证的（8 个模型全部能把纯色图认成 “Red”；国内/海外版 GLM、国内 DeepSeek 及 gpt-6 全系已测）。
 - 中国大陆区 `gpt-6.2-astra` / `gpt-6.3-astra` 偶发上游 `429 UPSTREAM_RATE_LIMITED`（官方上游限流，与插件无关）。
+- `gpt-6.2-sol` 的 ID 与 models.dev 上的 OpenAI 推理模型同名，Magpie 会从 models.dev 给它补上 `low..max` 档位（`magpie model efforts` 里会注明 “the model's own from models.dev”）。插件在转发聊天请求时会按真实模型列表**剥离 `reasoning_effort`**（签名用的是剥离后的 body），所以即使 Magpie 给这个模型配了档位，请求也不会 400；想让界面也不显示档位可执行 `magpie model efforts bosagent-cn/gpt-6.2-sol off`。
+- Magpie 的 provider 里只有**勾选（ticked）**的模型才会出现在模型列表和网关 `/v1/models` 里；若提示 “is not one of the models ticked …”，用 `magpie provider models bosagent-cn +GLM-5.3-Flash` 勾选（本机已把国内 6 个、海外 2 个全部勾上）。
 
 ## 工作原理
 
@@ -192,7 +194,7 @@ magpie-bosagent/
 ## 开发与发布
 
 ```sh
-npm test             # node --test test/signing.test.mjs，13 个用例
+npm test             # node --test test/signing.test.mjs，14 个用例
 npm pack --dry-run   # 查看将发布到 npm 的文件
 ```
 

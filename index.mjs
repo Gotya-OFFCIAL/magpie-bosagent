@@ -69,6 +69,42 @@ const SITES = {
   },
 }
 
+// Last live reasoning levels per provider+model, learned from
+// /official/v1/models. Used to drop reasoning_effort for models the vendor
+// lists without reasoning (gpt-6.2-sol answers 400 INVALID_MODEL_PARAMETER to
+// any reasoning_effort, even when magpie's models.dev catalog fits a level
+// onto that model id).
+const LIVE_EFFORTS = new Map()
+
+function effortsKnownFor(site, modelId) {
+  const live = LIVE_EFFORTS.get(site.id)
+  if (live && live.has(modelId)) return live.get(modelId)
+  const known = site.models.find((m) => m.id === modelId)
+  return known ? (known.efforts ?? []) : null
+}
+
+export function stripUnsupportedReasoning(site, bodyText) {
+  if (!bodyText) return bodyText
+  let parsed
+  try {
+    parsed = JSON.parse(bodyText)
+  } catch {
+    return bodyText
+  }
+  if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) return bodyText
+  const modelId = typeof parsed.model === "string" ? parsed.model : ""
+  const efforts = modelId ? effortsKnownFor(site, modelId) : null
+  if (efforts === null || efforts.length > 0) return bodyText
+  let changed = false
+  for (const key of ["reasoning_effort", "reasoningEffort"]) {
+    if (key in parsed) {
+      delete parsed[key]
+      changed = true
+    }
+  }
+  return changed ? JSON.stringify(parsed) : bodyText
+}
+
 // ---- BOS-AUTH-V2 request signing -------------------------------------------
 
 function sha256Hex(text) {
@@ -418,7 +454,9 @@ async function fetchModelList(site, creds) {
     throw Object.assign(new Error(`${site.name} 拒绝了这个账号的请求（HTTP ${r.status}）`), { signIn: "expired" })
   }
   if (r.status !== 200 || !r.json || !Array.isArray(r.json.data)) throw new Error(`${site.name} 没有返回模型列表（HTTP ${r.status}）`)
-  return liveModelRows(site, r.json.data)
+  const rows = liveModelRows(site, r.json.data)
+  LIVE_EFFORTS.set(site.id, new Map(rows.map((m) => [m.id, m.efforts])))
+  return rows
 }
 
 // ---- check-in ----------------------------------------------------------------------
@@ -675,14 +713,18 @@ function makePlugin(site) {
             }
             const current = credsOf(await getAuth()) || creds
             const headers = new Headers(req.headers)
-            const signed = signHeaders(site, current, method, url.pathname + url.search, bodyText)
+            // Sign exactly what is sent: a non-reasoning model never gets a
+            // reasoning_effort field from an upstream catalog that thinks the
+            // model id is an OpenAI reasoning model.
+            const outgoingBody = stripUnsupportedReasoning(site, bodyText)
+            const signed = signHeaders(site, current, method, url.pathname + url.search, outgoingBody)
             for (const [k, v] of Object.entries(signed)) headers.set(k, v)
             if (!headers.has("content-type")) headers.set("content-type", "application/json")
             if (!headers.has("Idempotency-Key")) headers.set("Idempotency-Key", globalThis.crypto.randomUUID())
             const out = new Request(url.toString(), {
               method,
               headers,
-              body: bodyText ? bodyText : undefined,
+              body: outgoingBody ? outgoingBody : undefined,
               signal: req.signal,
             })
             return fetch(out)
@@ -750,4 +792,5 @@ export const _internal = {
   runtimeModelRow,
   liveModelRows,
   doneCredit,
+  stripUnsupportedReasoning,
 }
