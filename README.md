@@ -48,14 +48,13 @@ github:Gotya-OFFCIAL/magpie-bosagent (magpie-bosagent 1.0.0)  on
   bosagent-global (BosAgent 海外版, 2 models)  signed in as ...
 ```
 
-以后同步更新：
+以后同步更新（重新拉取 GitHub 最新代码）：
 
 ```sh
-./magpie.com plugin update                    # 更新全部插件
-./magpie.com plugin update magpie-bosagent    # 或只更新这一个（重新拉取 GitHub 最新代码）
+./magpie.com plugin update
 ```
 
-改了代码后同步到 Magpie 的流程：`git commit && git push`，再 `magpie plugin update`（或 `magpie plugin rm github:Gotya-OFFCIAL/magpie-bosagent && magpie plugin add github:Gotya-OFFCIAL/magpie-bosagent`）。
+改了代码后的同步流程：`git commit && git push`，然后运行上面的更新（或重装一次：`./magpie.com plugin rm github:Gotya-OFFCIAL/magpie-bosagent && ./magpie.com plugin add github:Gotya-OFFCIAL/magpie-bosagent`）。
 
 ## 登录两个账号
 
