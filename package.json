@@ -1,6 +1,6 @@
 {
   "name": "magpie-bosagent",
-  "version": "1.0.0",
+  "version": "1.0.1",
   "description": "Magpie / OpenCode provider plugin: BosAgent 国内版 + 海外版 signed in at the same time without BosAgent installed — BOS-AUTH-V2 device-key signing, live models, credits usage and daily check-in (签到).",
   "type": "module",
   "main": "./opencode.mjs",

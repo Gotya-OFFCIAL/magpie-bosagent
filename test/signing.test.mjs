@@ -4,7 +4,7 @@ import { generateKeyPairSync, createHash, verify as cryptoVerify } from "node:cr
 import { BosAgentAuthPlugin, BosAgentGlobalAuthPlugin, _internal } from "../index.mjs"
 import * as opencode from "../opencode.mjs"
 
-const { normTarget, canonicalString, signHeaders, normalizePasted, credsOf, nextUtcMidnight, SITES, configModelRow } = _internal
+const { normTarget, canonicalString, signHeaders, normalizePasted, credsOf, nextUtcMidnight, SITES, configModelRow, runtimeModelRow, liveModelRows, doneCredit, checkinOf } = _internal
 
 test("opencode.mjs exports only the two plugin functions", () => {
   const fns = Object.values(opencode)
@@ -118,8 +118,170 @@ test("both plugins configure a provider, auth hooks and models", async () => {
   }
 })
 
-test("configModelRow maps reasoning efforts to variants", () => {
-  const row = configModelRow({ id: "m", context: 100, output: 10, efforts: ["low", "high"] })
+test("configModelRow maps reasoning efforts to variants and vision to attachment", () => {
+  const row = configModelRow({ id: "m", context: 100, output: 10, vision: true, efforts: ["low", "high"] })
   assert.equal(row.limit.context, 100)
+  assert.equal(row.attachment, true)
+  assert.deepEqual(row.modalities, { input: ["text", "image"], output: ["text"] })
+  assert.equal(row.reasoning, true)
   assert.deepEqual(row.variants, { low: { reasoningEffort: "low" }, high: { reasoningEffort: "high" } })
+  const plain = configModelRow({ id: "s", context: 10, output: 5, vision: true, efforts: [] })
+  assert.equal(plain.reasoning, false)
+  assert.deepEqual(plain.variants, {})
+  assert.equal(plain.attachment, true)
+})
+
+test("liveModelRows follows the vendor list strictly: gpt-6.2-sol has no reasoning levels", () => {
+  const site = SITES["bosagent-cn"]
+  const vendor = [
+    // exactly what /official/v1/models returns for gpt-6.2-sol: no reasoning fields at all
+    { id: "gpt-6.2-sol", object: "model", owned_by: "bos", multiplier: "13.71", max_input_tokens: 1058575, max_output_tokens: 32768 },
+    {
+      id: "DeepSeek-V4.1-Flash",
+      reasoning: true,
+      reasoning_required: true,
+      supported_reasoning_efforts: ["low", "high", "xhigh", "max"],
+      default_reasoning_effort: "high",
+      multiplier: "1.00",
+      max_input_tokens: 524287,
+      max_output_tokens: 524288,
+    },
+    {
+      id: "GLM-5.3-Flash",
+      reasoning: true,
+      reasoning_required: true,
+      supported_reasoning_efforts: ["low", "medium", "high"],
+      default_reasoning_effort: "medium",
+      multiplier: "1.00",
+      max_input_tokens: 524287,
+      max_output_tokens: 524288,
+    },
+    // a brand new model absent from the static table: only the vendor's fields count
+    { id: "new-model", reasoning: false, multiplier: "2.5", max_input_tokens: 1000, max_output_tokens: 100 },
+  ]
+  const rows = Object.fromEntries(liveModelRows(site, vendor).map((m) => [m.id, m]))
+  assert.deepEqual(rows["gpt-6.2-sol"].efforts, [])
+  assert.equal(rows["gpt-6.2-sol"].defaultEffort, undefined)
+  assert.equal(rows["gpt-6.2-sol"].multiplier, 13.71)
+  assert.equal(rows["gpt-6.2-sol"].vision, true)
+  assert.deepEqual(rows["DeepSeek-V4.1-Flash"].efforts, ["low", "high", "xhigh", "max"])
+  assert.equal(rows["DeepSeek-V4.1-Flash"].defaultEffort, "high")
+  assert.deepEqual(rows["GLM-5.3-Flash"].efforts, ["low", "medium", "high"])
+  assert.equal(rows["GLM-5.3-Flash"].defaultEffort, "medium")
+  assert.equal(rows["new-model"].efforts.length, 0)
+  assert.equal(rows["new-model"].vision, false)
+  assert.equal(rows["new-model"].multiplier, 2.5)
+
+  // runtime row: variants / reasoning / image input all derive from those fields
+  const sol = runtimeModelRow(site, site.id, rows["gpt-6.2-sol"])
+  assert.equal(sol.capabilities.reasoning, false)
+  assert.deepEqual(sol.variants, {})
+  assert.equal(sol.capabilities.attachment, true)
+  assert.equal(sol.capabilities.input.image, true)
+  const ds = runtimeModelRow(site, site.id, rows["DeepSeek-V4.1-Flash"])
+  assert.equal(ds.capabilities.reasoning, true)
+  assert.deepEqual(Object.keys(ds.variants), ["low", "high", "xhigh", "max"])
+  assert.equal(ds.rate, 1)
+})
+
+test("doneCredit reads today's reward from checkin_progress", () => {
+  assert.equal(doneCredit({ expected_base_amount: "20.00", expected_bonus_amount: "0.00" }), 20)
+  assert.equal(doneCredit({ expected_base_amount: "100.00", expected_bonus_amount: "100.00" }), 200)
+  assert.equal(doneCredit({ days: [{ day: 1, state: "locked" }, { day: 2, state: "today_just_done", total_amount: "50.00" }] }), 50)
+  assert.equal(doneCredit({}), undefined)
+})
+
+function fakeFetch(responses) {
+  const real = globalThis.fetch
+  const calls = []
+  globalThis.fetch = async (url, init = {}) => {
+    calls.push({ url: String(url), method: init.method || "GET" })
+    const next = responses.shift()
+    if (!next) throw new Error("unexpected fetch: " + url)
+    const body = typeof next === "string" ? next : JSON.stringify(next)
+    return new Response(body, { status: 200, headers: { "content-type": "application/json" } })
+  }
+  return { calls, restore: () => { globalThis.fetch = real } }
+}
+
+const fakeCreds = {
+  userId: "1",
+  deviceId: "2",
+  privateKeyPem: generateKeyPairSync("ec", { namedCurve: "prime256v1" }).privateKey.export({ type: "pkcs8", format: "pem" }),
+}
+
+test("checkinOf reports done with today's credit and the next UTC midnight", async () => {
+  const site = SITES["bosagent-cn"]
+  const f = fakeFetch([
+    {
+      code: 0,
+      data: {
+        state: { checked_in_today: true, can_checkin: false },
+        balance: { points: "10619.55" },
+        checkin_progress: { streak_days: 1, today_checked: true, expected_base_amount: "20.00", expected_bonus_amount: "0.00" },
+      },
+    },
+  ])
+  try {
+    const r = await checkinOf(site, fakeCreds)
+    assert.equal(r.outcome, "done")
+    assert.equal(r.credit, 20)
+    assert.equal(r.streak, 1)
+    assert.match(r.message, /今日已签到 \+20 积分/)
+    assert.equal(r.until, nextUtcMidnight())
+    assert.equal(f.calls.length, 1)
+    assert.match(f.calls[0].url, /\/user\/growth\/overview$/)
+  } finally {
+    f.restore()
+  }
+})
+
+test("checkinOf claims on a fresh UTC day and re-reads the new balance", async () => {
+  const site = SITES["bosagent-global"]
+  const today = new Date().toISOString().slice(0, 10)
+  const f = fakeFetch([
+    {
+      code: 0,
+      data: {
+        state: { checked_in_today: false, can_checkin: true },
+        balance: { points: "2099.94" },
+        checkin_progress: { streak_days: 1, today_checked: false },
+      },
+    },
+    {
+      code: 0,
+      data: { business_date: today, total_amount: "100.00", streak_day: 2, event: { amount: "100.00" } },
+    },
+    { code: 0, data: { state: {}, balance: { points: "2199.94" }, checkin_progress: {} } },
+  ])
+  try {
+    const r = await checkinOf(site, fakeCreds)
+    assert.equal(r.outcome, "claimed")
+    assert.equal(r.credit, 100)
+    assert.equal(r.streak, 2)
+    assert.match(r.message, /签到成功，\+100 积分/)
+    assert.match(r.message, /当前积分 2199\.94/)
+    assert.equal(r.until, nextUtcMidnight())
+    assert.equal(f.calls.length, 3)
+    assert.equal(f.calls[1].method, "POST")
+  } finally {
+    f.restore()
+  }
+})
+
+test("checkinOf treats yesterday's idempotent event as done, not a claim", async () => {
+  const site = SITES["bosagent-cn"]
+  const f = fakeFetch([
+    { code: 0, data: { state: { checked_in_today: false }, balance: { points: "1" }, checkin_progress: {} } },
+    { code: 0, data: { business_date: "2020-01-01", total_amount: "20.00", streak_day: 1 } },
+  ])
+  try {
+    const r = await checkinOf(site, fakeCreds)
+    assert.equal(r.outcome, "done")
+    assert.equal(r.credit, undefined)
+    assert.match(r.message, /2020-01-01/)
+    assert.equal(f.calls.length, 2)
+  } finally {
+    f.restore()
+  }
 })

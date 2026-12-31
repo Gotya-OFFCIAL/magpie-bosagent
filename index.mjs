@@ -39,13 +39,18 @@ const SITES = {
     base: "https://bos-agent-api.bosagent.cn/official/v1",
     dataDir: "BosAgent-cn",
     language: "zh-CN",
+    // Static fallback list, only used before the live /official/v1/models list
+    // is read (or when it can't be). Kept in sync with the vendor (checked
+    // 2027-01-01): gpt-6.2-sol has no reasoning fields in the vendor's list and
+    // rejects reasoning_effort with 400, so it gets no efforts; every model
+    // here accepts image input (verified through the chat endpoint).
     models: [
-      { id: "DeepSeek-V4.1-Flash", context: 524287, output: 524288, reasoning: true, efforts: ["low", "high", "xhigh", "max"], defaultEffort: "high", multiplier: 1 },
-      { id: "GLM-5.3-Flash", context: 524287, output: 524288, reasoning: true, efforts: ["low", "medium", "high"], defaultEffort: "medium", multiplier: 1 },
-      { id: "gpt-6-luna", context: 1058575, output: 32768, reasoning: true, efforts: ["low", "medium", "high", "xhigh", "max"], defaultEffort: "high", multiplier: 1.71 },
-      { id: "gpt-6.2-astra", context: 1058575, output: 32768, reasoning: true, efforts: ["low", "medium", "high", "xhigh", "max"], defaultEffort: "high", multiplier: 51.23 },
-      { id: "gpt-6.2-sol", context: 1058575, output: 32768, reasoning: true, efforts: ["low", "medium", "high", "xhigh", "max"], defaultEffort: "high", multiplier: 13.71 },
-      { id: "gpt-6.3-astra", context: 1058575, output: 32768, reasoning: true, efforts: ["low", "medium", "high", "xhigh", "max"], defaultEffort: "high", multiplier: 51.23 },
+      { id: "DeepSeek-V4.1-Flash", context: 524287, output: 524288, vision: true, efforts: ["low", "high", "xhigh", "max"], defaultEffort: "high", multiplier: 1 },
+      { id: "GLM-5.3-Flash", context: 524287, output: 524288, vision: true, efforts: ["low", "medium", "high"], defaultEffort: "medium", multiplier: 1 },
+      { id: "gpt-6-luna", context: 1058575, output: 32768, vision: true, efforts: ["low", "medium", "high", "xhigh", "max"], defaultEffort: "high", multiplier: 1.71 },
+      { id: "gpt-6.2-astra", context: 1058575, output: 32768, vision: true, efforts: ["low", "medium", "high", "xhigh", "max"], defaultEffort: "high", multiplier: 51.23 },
+      { id: "gpt-6.2-sol", context: 1058575, output: 32768, vision: true, efforts: [], multiplier: 13.71 },
+      { id: "gpt-6.3-astra", context: 1058575, output: 32768, vision: true, efforts: ["low", "medium", "high", "xhigh", "max"], defaultEffort: "high", multiplier: 51.23 },
     ],
   },
   "bosagent-global": {
@@ -58,8 +63,8 @@ const SITES = {
     dataDir: "BosAgent-global",
     language: "en",
     models: [
-      { id: "DeepSeek-V4.1-Flash", context: 524287, output: 524288, reasoning: true, efforts: ["low", "high", "xhigh", "max"], defaultEffort: "high", multiplier: 1 },
-      { id: "GLM-5.3-Flash", context: 524287, output: 524288, reasoning: true, efforts: ["low", "medium", "high"], defaultEffort: "medium", multiplier: 1 },
+      { id: "DeepSeek-V4.1-Flash", context: 524287, output: 524288, vision: true, efforts: ["low", "high", "xhigh", "max"], defaultEffort: "high", multiplier: 1 },
+      { id: "GLM-5.3-Flash", context: 524287, output: 524288, vision: true, efforts: ["low", "medium", "high"], defaultEffort: "medium", multiplier: 1 },
     ],
   },
 }
@@ -330,19 +335,23 @@ function variants(efforts) {
 }
 
 function configModelRow(m) {
+  const efforts = Array.isArray(m.efforts) ? m.efforts : []
+  const vision = !!m.vision
   return {
     name: m.id,
     limit: { context: m.context ?? 0, output: m.output ?? 0 },
     tool_call: true,
-    attachment: false,
-    modalities: { input: ["text"], output: ["text"] },
-    reasoning: !!m.efforts?.length,
-    variants: variants(m.efforts),
+    attachment: vision,
+    modalities: { input: vision ? ["text", "image"] : ["text"], output: ["text"] },
+    reasoning: efforts.length > 0,
+    variants: variants(efforts),
   }
 }
 
 function runtimeModelRow(site, providerId, m) {
-  const reasoning = !!m.efforts?.length
+  const efforts = Array.isArray(m.efforts) ? m.efforts : []
+  const reasoning = efforts.length > 0
+  const vision = !!m.vision
   return {
     id: m.id,
     providerID: providerId,
@@ -356,32 +365,51 @@ function runtimeModelRow(site, providerId, m) {
     capabilities: {
       temperature: true,
       reasoning,
-      attachment: false,
+      attachment: vision,
       toolcall: true,
-      input: { text: true, image: false, audio: false, video: false, pdf: false },
+      input: { text: true, image: vision, audio: false, video: false, pdf: false },
       output: { text: true, image: false, audio: false, video: false, pdf: false },
       interleaved: false,
     },
     release_date: "",
-    variants: variants(m.efforts),
+    variants: variants(efforts),
     free: false,
     rate: Number(m.multiplier) || 0,
+    rateWas: 0,
   }
 }
 
+// liveModelRows maps the vendor's /official/v1/models entries onto model rows.
+// The list is the source of truth for reasoning support: a model that has no
+// supported_reasoning_efforts (gpt-6.2-sol) is not a reasoning model and must
+// not be offered any reasoning level (sending reasoning_effort to it answers
+// 400 INVALID_MODEL_PARAMETER). The endpoint carries no modality field, so
+// vision comes from the static table above (verified against the real API).
 function liveModelRows(site, list) {
   const known = new Map(site.models.map((m) => [m.id, m]))
   return list
     .filter((x) => x && typeof x.id === "string" && x.id)
-    .map((x) => ({
-      id: x.id,
-      context: x.max_input_tokens ?? x.context ?? known.get(x.id)?.context ?? 0,
-      output: x.max_output_tokens ?? x.output ?? known.get(x.id)?.output ?? 0,
-      reasoning: x.reasoning !== false,
-      efforts: x.supported_reasoning_efforts ?? known.get(x.id)?.efforts ?? [],
-      defaultEffort: x.default_reasoning_effort ?? known.get(x.id)?.defaultEffort,
-      multiplier: Number(x.multiplier) || known.get(x.id)?.multiplier || 0,
-    }))
+    .map((x) => {
+      const k = known.get(x.id)
+      const rawEfforts = Array.isArray(x.supported_reasoning_efforts) ? x.supported_reasoning_efforts : null
+      const efforts =
+        rawEfforts && x.reasoning !== false ? rawEfforts.filter((e) => typeof e === "string" && e.trim()) : []
+      const vendorDefault =
+        typeof x.default_reasoning_effort === "string" && efforts.includes(x.default_reasoning_effort)
+          ? x.default_reasoning_effort
+          : undefined
+      const defaultEffort = vendorDefault ?? (efforts.includes(k?.defaultEffort) ? k.defaultEffort : undefined)
+      const multiplier = Number(x.multiplier)
+      return {
+        id: x.id,
+        context: x.max_input_tokens ?? k?.context ?? 0,
+        output: x.max_output_tokens ?? k?.output ?? 0,
+        vision: !!k?.vision,
+        efforts,
+        defaultEffort,
+        multiplier: Number.isFinite(multiplier) && multiplier > 0 ? multiplier : k?.multiplier ?? 0,
+      }
+    })
 }
 
 async function fetchModelList(site, creds) {
@@ -404,37 +432,112 @@ function todayUtc() {
   return new Date().toISOString().slice(0, 10)
 }
 
+// Ineligibility reasons the growth endpoint may report in state.ineligibility_reason.
+const INELIGIBLE_REASONS = {
+  ELIGIBILITY_NOT_ESTABLISHED: "账号尚未满足签到条件（需先在已绑定的电脑上正常使用）",
+  NO_ACTIVE_PC: "没有处于活跃状态的已绑定电脑",
+  PC_INACTIVE: "已绑定的电脑当前不活跃",
+}
+
+function ineligibleText(reason) {
+  if (!reason) return "账号当前不满足签到条件"
+  return INELIGIBLE_REASONS[reason] ?? `账号当前不满足签到条件（${reason}）`
+}
+
+// doneCredit reads today's reward out of checkin_progress for the "already
+// checked in" branch: expected_base_amount + expected_bonus_amount (both are
+// strings like "20.00" in the vendor's JSON), else the days[] entry marked
+// today_just_done.
+function doneCredit(progress) {
+  const base = Number(progress?.expected_base_amount)
+  if (Number.isFinite(base) && base > 0) {
+    const bonus = Number(progress?.expected_bonus_amount)
+    return base + (Number.isFinite(bonus) && bonus > 0 ? bonus : 0)
+  }
+  const day = (Array.isArray(progress?.days) ? progress.days : []).find((x) => x && x.state === "today_just_done")
+  const total = Number(day?.total_amount)
+  return Number.isFinite(total) && total > 0 ? total : undefined
+}
+
 async function checkinOf(site, creds) {
-  const d = await overview(site, creds)
+  let d
+  try {
+    d = await overview(site, creds)
+  } catch (e) {
+    if (e?.status === 401 || e?.status === 403) {
+      return { outcome: "failed", signIn: "expired", message: `登录凭据被拒绝（HTTP ${e.status}），请重新登录` }
+    }
+    return { outcome: "failed", message: `读取签到状态失败：${String(e?.message ?? e).slice(0, 160)}` }
+  }
   const progress = d?.checkin_progress ?? {}
   const state = d?.state ?? {}
+  const points = d?.balance?.points
+  // The vendor's check-in day is the UTC day (resets at 00:00 UTC = 08:00
+  // Beijing); `until` tells magpie when that day turns.
   if (state.checked_in_today || progress.today_checked) {
-    const credit = Number(progress.today_total_amount ?? progress.expected_base_amount ?? 0) || undefined
+    const credit = doneCredit(progress)
+    const streak = Number(progress.streak_days ?? progress.streak_day ?? 0) || 0
     return {
       outcome: "done",
       ...(credit ? { credit } : {}),
-      streak: Number(progress.streak_days ?? progress.streak_day ?? 0) || 0,
-      message: `今日已签到（连续第 ${progress.streak_days ?? "?"} 天，当前积分 ${d?.balance?.points ?? "?"}）`,
+      streak,
+      message: `今日已签到${credit ? ` +${credit}` : ""} 积分（连续第 ${streak || "?"} 天，当前积分 ${points ?? "?"}）`,
       until: nextUtcMidnight(),
     }
   }
-  const r = await api(site, creds, "POST", "/user/growth/checkin", {})
+  let r
+  try {
+    r = await api(site, creds, "POST", "/user/growth/checkin", {})
+  } catch (e) {
+    return { outcome: "failed", message: `签到请求失败：${String(e?.message ?? e).slice(0, 160)}` }
+  }
+  if (r.status === 401 || r.status === 403) {
+    return { outcome: "failed", signIn: "expired", message: `登录凭据被拒绝（HTTP ${r.status}），请重新登录` }
+  }
   if (r.status === 200 && r.json && r.json.code === 0) {
     const ev = r.json.data ?? {}
-    const credit = Number(ev.total_amount ?? ev.event?.amount ?? 0) || undefined
+    const businessDate = typeof ev.business_date === "string" ? ev.business_date : ""
+    // Called on the exact UTC rollover: the vendor may still count the
+    // previous day, and the reward returned is yesterday's event (idempotent
+    // POST). That is not a claim for today, so report done without claiming.
+    if (businessDate && businessDate < todayUtc()) {
+      return {
+        outcome: "done",
+        message: `服务端业务日仍为 ${businessDate}（UTC 尚未换日），稍后重试`,
+        until: nextUtcMidnight(),
+      }
+    }
+    const rawCredit = Number(ev.total_amount ?? ev.event?.amount)
+    const credit = Number.isFinite(rawCredit) && rawCredit > 0 ? rawCredit : undefined
+    const streak = Number(ev.streak_day ?? progress.streak_days ?? 0) || 0
+    let nowPoints = points
+    try {
+      const after = await overview(site, creds)
+      nowPoints = after?.balance?.points ?? nowPoints
+    } catch {}
     return {
       outcome: "claimed",
       ...(credit ? { credit } : {}),
-      streak: Number(ev.streak_day ?? 0) || 0,
-      message: `签到成功，+${ev.total_amount ?? ev.event?.amount ?? "?"} 积分（连续第 ${ev.streak_day ?? "?"} 天）`,
+      streak,
+      message: `签到成功，+${credit ?? "?"} 积分（连续第 ${streak || "?"} 天，当前积分 ${nowPoints ?? "?"}）`,
       until: nextUtcMidnight(),
     }
   }
   const code = r.json?.code
   const msg = r.json?.msg || String(r.text || "").slice(0, 120)
-  if (code === 46001) return { outcome: "failed", message: `签到被参数校验拒绝：${msg}` }
-  if (r.status === 401 || r.status === 403) return { outcome: "failed", signIn: "expired", message: `登录凭据被拒绝（HTTP ${r.status}）` }
-  throw new Error(`BosAgent check-in failed (HTTP ${r.status}, code ${code ?? "?"}): ${msg}`)
+  const ineligible = state.can_checkin === false || /ineligib|not eligible|不符合|无法参与|未满足/i.test(msg)
+  if (ineligible) {
+    return {
+      outcome: "ineligible",
+      message: `${ineligibleText(state.ineligibility_reason)}：${msg}`.slice(0, 300),
+      until: nextUtcMidnight(),
+    }
+  }
+  return {
+    outcome: "failed",
+    message: `签到失败（HTTP ${r.status}${code != null ? `，code ${code}` : ""}）：${msg}`.slice(0, 300),
+    until: nextUtcMidnight(),
+  }
 }
 
 // ---- usage (Magpie quota card) ------------------------------------------------------
@@ -645,4 +748,6 @@ export const _internal = {
   todayUtc,
   configModelRow,
   runtimeModelRow,
+  liveModelRows,
+  doneCredit,
 }
