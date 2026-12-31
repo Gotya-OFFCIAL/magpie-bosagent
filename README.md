@@ -29,37 +29,33 @@
 
 ## 安装
 
-三种方式任选其一：
+当前直接从 GitHub 安装（仓库代码即产物，无需构建）：
 
 ```sh
 cd G:/AI/Magpie
-
-# 1. 从 npm（推荐，之后可一键更新同步）
-./magpie.com plugin add magpie-bosagent
-
-# 2. 从 GitHub（仓库代码即产物，无需构建）
 ./magpie.com plugin add github:Gotya-OFFCIAL/magpie-bosagent
-
-# 3. 本地目录（开发时）
-./magpie.com plugin add --yes "G:/AI/Agent/WorkBuddy Space/2026-12-31-22-22-19/magpie-plugin-bosagent"
 ```
 
-也可以在 Magpie 界面：**插件 → 发现** 搜 `bosagent` / `magpie-bosagent` 点安装（GitHub 仓库已打 `magpie-plugin` topic，会出现在「非官方插件 · GitHub」，署名 Gotya-OFFCIAL，并标注 magpie 不审阅）。
+也可以在 Magpie 界面：**插件 → 发现 → 非官方插件 · GitHub**，搜 `bosagent` / `magpie-bosagent` 点安装（仓库已打 `magpie-plugin` topic，几分钟内会出现在列表里，署名 Gotya-OFFCIAL，并标注 magpie 不审阅）。
+
+> npm 包名 `magpie-bosagent` 已准备好（`npm pack` 校验通过、CI 通过），但尚未发布到 npm；发布后可直接 `./magpie.com plugin add magpie-bosagent` 并从 npm 更新。本地开发时仍可用 `./magpie.com plugin add --yes "G:/AI/Agent/WorkBuddy Space/2026-12-31-22-22-19/magpie-plugin-bosagent"`。
 
 装好后 `magpie plugin list` 里应出现：
 
 ```
-magpie-bosagent  on
-  bosagent-cn (BosAgent 国内版, 6 models)
-  bosagent-global (BosAgent 海外版, 2 models)
+github:Gotya-OFFCIAL/magpie-bosagent (magpie-bosagent 1.0.0)  on
+  bosagent-cn (BosAgent 国内版, 6 models)  signed in as ...
+  bosagent-global (BosAgent 海外版, 2 models)  signed in as ...
 ```
 
-更新到最新版：
+以后同步更新：
 
 ```sh
-./magpie.com plugin update                  # 更新全部插件
-./magpie.com plugin update magpie-bosagent  # 或只更新这一个
+./magpie.com plugin update                    # 更新全部插件
+./magpie.com plugin update magpie-bosagent    # 或只更新这一个（重新拉取 GitHub 最新代码）
 ```
+
+改了代码后同步到 Magpie 的流程：`git commit && git push`，再 `magpie plugin update`（或 `magpie plugin rm github:Gotya-OFFCIAL/magpie-bosagent && magpie plugin add github:Gotya-OFFCIAL/magpie-bosagent`）。
 
 ## 登录两个账号
 
