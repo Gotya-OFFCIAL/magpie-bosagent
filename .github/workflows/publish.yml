@@ -51,12 +51,18 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: 24
-      - name: publish to npm
+      - name: publish to npm (skipped when this version is already on npm)
         env:
           NODE_AUTH_TOKEN: ${{ secrets.NPM_TOKEN }}
         run: |
           set -euo pipefail
+          NAME=$(node -p "require('./package.json').name")
+          VERSION=$(node -p "require('./package.json').version")
           npm install -g npm@latest
+          if npm view "$NAME@$VERSION" version >/dev/null 2>&1; then
+            echo "$NAME@$VERSION is already on npm; skipping publish"
+            exit 0
+          fi
           if [ -n "${NODE_AUTH_TOKEN:-}" ]; then
             echo "//registry.npmjs.org/:_authToken=${NODE_AUTH_TOKEN}" >> "$HOME/.npmrc"
           fi
