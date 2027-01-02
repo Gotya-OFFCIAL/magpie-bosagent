@@ -1,6 +1,6 @@
 {
   "name": "magpie-bosagent",
-  "version": "1.0.2",
+  "version": "1.1.0",
   "description": "Magpie / OpenCode provider plugin: BosAgent 国内版 + 海外版 signed in at the same time without BosAgent installed — BOS-AUTH-V2 device-key signing, live models, credits usage and daily check-in (签到).",
   "type": "module",
   "main": "./opencode.mjs",
@@ -15,7 +15,8 @@
     "test",
     "README.md",
     "CHANGELOG.md",
-    "LICENSE"
+    "LICENSE",
+    "!tools/web-login/*.dll"
   ],
   "keywords": [
     "magpie",
@@ -49,8 +50,8 @@
   "magpie": {
     "name": "BosAgent 双区",
     "summary": {
-      "en": "Unofficial: BosAgent CN + Global signed in at the same time without BosAgent installed. Device-key signed chat, live models, credits balance and daily check-in.",
-      "zh": "非官方：不安装 BosAgent 也能让国内版与海外版两个账号同时在 Magpie 在线；设备密钥签名直连，实时模型、积分额度卡片与每日自动签到。"
+      "en": "Unofficial: BosAgent CN + Global signed in at the same time without BosAgent installed. Device-key signed chat, live models, credits balance, daily check-in, and a browser QR sign-in tool (tools/web-login) for machines without the desktop app.",
+      "zh": "非官方：不安装 BosAgent 也能让国内版与海外版两个账号同时在 Magpie 在线；设备密钥签名直连，实时模型、积分额度卡片与每日自动签到；1.1.0 附带免客户端网页扫码登录工具（tools/web-login）。"
     },
     "icon": "data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHZpZXdCb3g9IjAgMCA2NCA2NCI+PGRlZnM+PGxpbmVhckdyYWRpZW50IGlkPSJnIiB4MT0iMCIgeTE9IjAiIHgyPSIxIiB5Mj0iMSI+PHN0b3Agb2Zmc2V0PSIwIiBzdG9wLWNvbG9yPSIjMWQ0ZWQ4Ii8+PHN0b3Agb2Zmc2V0PSIxIiBzdG9wLWNvbG9yPSIjMDZiNmQ0Ii8+PC9saW5lYXJHcmFkaWVudD48L2RlZnM+PHJlY3Qgd2lkdGg9IjY0IiBoZWlnaHQ9IjY0IiByeD0iMTQiIGZpbGw9InVybCgjZykiLz48cGF0aCBkPSJNMjEgMTdoMTNjNi42IDAgMTAuNSAzLjIgMTAuNSA4LjIgMCAzLjQtMS44IDUuOC00LjkgNyA0LjEgMSA2LjYgMy45IDYuNiA4IDAgNS42LTQuMyA5LjMtMTEuNiA5LjNIMjF6bTkuMiA3LjR2Ni45aDQuM2MyLjUgMCA0LTEuMiA0LTMuNSAwLTIuMi0xLjUtMy40LTQtMy40em0wIDEzLjN2OGg0LjljMi45IDAgNC42LTEuNCA0LjYtNHMtMS43LTQtNC42LTR6IiBmaWxsPSIjZmZmIi8+PGNpcmNsZSBjeD0iNDciIGN5PSIxNyIgcj0iNCIgZmlsbD0iI2Y5NzMxNiIvPjwvc3ZnPg=="
   }

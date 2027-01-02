@@ -1,5 +1,22 @@
 # Changelog
 
+## 1.1.0 — 2027-01-02
+
+免客户端网页扫码登录（tools/web-login）。
+
+- **不装 BosAgent 桌面客户端也能登录了。** 新增 `tools/web-login/server.py`：本地网页显示二维码 + 6 位码，
+  手机 App 扫码后电脑自动授权，凭据（`userId/deviceId/privateKeyPem/pcBindingId`）直接落成 JSON，
+  粘贴进「粘贴凭据 JSON」登录方式即可。国内版 / 海外版都支持（`python server.py cn|global`）。
+- 电脑侧授权必须由官方 SDK 签名（纯 HTTP `POST /pc/binding/confirm` 一律 400），所以工具内嵌官方安装包里的
+  `bos_sdk.dll` / `bos_sdk_global.dll`（0.3.19，ctypes 无界面加载，版权归 BosAgent，仅用于登录自己的账号）。
+  插件运行时依旧零 DLL：聊天 / 签到 / 额度全部纯 JS。
+- 协议结论已写进 [tools/web-login/README.md](tools/web-login/README.md)：`/pc/binding/qrcode` → 手机扫 →
+  `/pc/binding/scan_status`（status 1 等待 → 7 已扫码待电脑授权 → 3 已绑定）；二维码内容
+  `https://bosagent.cn|ai/pair#v1=<base64url({pc_device_id,qr_token})>`；`bos-nonce` 必须逐请求随机（复用 409）；
+  `sdk_init` 事件回调是 `void(const char*)`、`register_func_call` 回调是 `void(int,const char*)`，签名不匹配会 segfault。
+- 已实测：国内 + 海外两账号扫码登录并在 Magpie 同时在线（国内 6 模型 / 海外 2 模型，额度卡片与签到正常）。
+
+
 ## 1.0.2 — 2027-01-01
 
 - Chat fetch now signs and sends the body after stripping `reasoning_effort` / `reasoningEffort` for models the vendor lists without reasoning (`gpt-6.2-sol`): Magpie fits models.dev reasoning levels onto that model id, and the vendor answers `400 INVALID_MODEL_PARAMETER` to any `reasoning_effort`. Levels learned live from `/official/v1/models` are cached so the check follows the vendor list. Tests: 14.
